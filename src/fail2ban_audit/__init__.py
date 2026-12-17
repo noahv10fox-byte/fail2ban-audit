@@ -1,4 +1,4 @@
-"""Audit fail2ban jail files offline."""
+"""Audit fail2ban jail configuration offline."""
 
 __version__ = "0.1.0"
 
