@@ -34,13 +34,30 @@ def parse_text(text: str, source: str = "<stdin>") -> ParsedFail2ban:
 
     parsed = ParsedFail2ban()
     section = ""
+    last_index: int | None = None
     for number, raw_line in enumerate(text.splitlines(), start=1):
         line = raw_line.strip()
         if not line or line[0] in {"#", ";"}:
             continue
+        if (
+            raw_line[:1].isspace()
+            and last_index is not None
+            and not _SETTING_RE.match(line)
+            and not _SECTION_RE.match(line)
+        ):
+            previous = parsed.settings[last_index]
+            parsed.settings[last_index] = Setting(
+                source=previous.source,
+                line=previous.line,
+                section=previous.section,
+                key=previous.key,
+                value=f"{previous.value} {line}".strip(),
+            )
+            continue
         section_match = _SECTION_RE.match(line)
         if section_match is not None:
             section = section_match.group(1).strip().lower()
+            last_index = None
             continue
         setting_match = _SETTING_RE.match(line)
         if setting_match is None or not section:
@@ -59,6 +76,7 @@ def parse_text(text: str, source: str = "<stdin>") -> ParsedFail2ban:
                 value=setting_match.group(2).strip(),
             )
         )
+        last_index = len(parsed.settings) - 1
     return parsed
 
 

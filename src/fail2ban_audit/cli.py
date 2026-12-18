@@ -10,7 +10,12 @@ from typing import Any
 
 from fail2ban_audit import __version__
 from fail2ban_audit.analyzer import analyze
-from fail2ban_audit.gate import add_common_arguments, finish_output
+from fail2ban_audit.gate import (
+    add_common_arguments,
+    finish_output,
+    load_config,
+    resolve_min_severity,
+)
 from fail2ban_audit.parser import (
     ParsedFail2ban,
     looks_like_client_dump,
@@ -61,6 +66,12 @@ def render_text(result: dict[str, Any]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    try:
+        config = load_config(args.config)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    min_severity = resolve_min_severity(args, config)
     parsed = ParsedFail2ban()
     errors: list[dict[str, str]] = []
     scanned = 0
@@ -80,7 +91,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             merge(parsed, parse_client_dump(text, source=raw_path))
         else:
             merge(parsed, parse_text(text, source=raw_path))
-    result = analyze(parsed.settings, min_severity=args.min_severity)
+    result = analyze(parsed.settings, min_severity=min_severity)
     result["summary"]["malformed_lines"] = len(parsed.malformed_lines)
     return finish_output(
         result,
@@ -90,4 +101,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         render_text,
         scanned=scanned,
         errors=errors,
+        config=config,
     )

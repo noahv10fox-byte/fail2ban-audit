@@ -73,6 +73,10 @@ def analyze(settings: list[Setting], min_severity: str = "low") -> dict[str, Any
             elif 0 <= seconds < 600:
                 hit("short_bantime", jail, setting)
 
+        bantime_setting = effective(jail, "bantime")
+        bantime_seconds = (
+            parse_duration(bantime_setting.value) if bantime_setting is not None else None
+        )
         setting = effective(jail, "findtime")
         if setting is not None:
             seconds = parse_duration(setting.value)
@@ -80,6 +84,16 @@ def analyze(settings: list[Setting], min_severity: str = "low") -> dict[str, Any
                 hit("invalid_value", jail, setting)
             elif seconds < 60:
                 hit("short_findtime", jail, setting)
+            if (
+                seconds is not None
+                and bantime_seconds is not None
+                and 0 <= bantime_seconds < seconds
+            ):
+                hit("bantime_shorter_than_findtime", jail, setting)
+
+        setting = effective(jail, "bantime.increment")
+        if setting is not None and setting.value.strip().lower() in {"false", "no", "0", "off"}:
+            hit("ban_increment_disabled", jail, setting)
 
         setting = effective(jail, "maxretry")
         if setting is not None:
@@ -132,6 +146,11 @@ def analyze(settings: list[Setting], min_severity: str = "low") -> dict[str, Any
         "allports_ban": ("medium", "ban action blocks all ports instead of the service port"),
         "permanent_ban": ("low", "bantime is -1, so bans never expire"),
         "ignoreself_disabled": ("low", "ignoreself is disabled, so the host can ban itself"),
+        "bantime_shorter_than_findtime": (
+            "medium",
+            "bantime is shorter than findtime, so bans expire before retries accumulate",
+        ),
+        "ban_increment_disabled": ("low", "bantime.increment is disabled"),
     }
     threshold = SEVERITY_RANK.get(min_severity, 2)
     findings: list[dict[str, Any]] = []

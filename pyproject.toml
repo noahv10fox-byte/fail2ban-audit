@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fail2ban-audit"
-version = "0.2.0"
-description = "Offline audit of fail2ban jail configuration for open allowlists, disabled bans, short bans, permissive retries and DNS lookups."
+version = "0.3.0"
+description = "Offline audit of fail2ban jail configuration and client dumps for open allowlists, disabled bans, short bans, timing issues, permissive retries and DNS lookups."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Ciberespai Team" }]
-keywords = ["fail2ban", "jail", "hardening", "audit", "configuration", "security", "cli"]
+keywords = ["fail2ban", "jail", "hardening", "audit", "configuration", "security", "cli", "sarif", "correlation", "ci"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
