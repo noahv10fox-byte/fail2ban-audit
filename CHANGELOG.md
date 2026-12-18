@@ -2,14 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.1.0] - 2026-12-17
+## [0.2.0] - 2026-12-18
 
 ### Added
 
-- Parse fail2ban INI-style jail configuration with sections, key/value assignments, comments and malformed lines.
-- Detect open `ignoreip` allowlists, dummy ban actions, short ban and find times, permissive retry counts, DNS lookups, polling backends and invalid values.
-- Severity levels with `--min-severity` filtering and `--fail-on-findings` for CI use.
-- Text and JSON reports.
-- CLI entry point `fail2ban-audit`.
+- Added `fail2ban-client -d` dump parser and `--input-format {auto,ini,client-dump}`.
+- Added `jail_disabled`, `allports_ban`, `permanent_ban`, and `ignoreself_disabled` rules.
+- Added common CI gate: `--format text|json|sarif`, `--fail-on`, `--min-severity`, `--ignore`, `--baseline`/`--write-baseline`.
 
+### Changed
+
+- Raised the coverage gate to 90% branch coverage and added gate, fuzz, and edge-case tests.
+- Updated README with new input formats, gate options, a real output example, and declared limits.
+
+## [0.1.0] - 2026-12-16
+
+Initial release.
+
+[0.2.0]: https://github.com/noahv10fox-byte/fail2ban-audit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/noahv10fox-byte/fail2ban-audit/releases/tag/v0.1.0

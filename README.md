@@ -1,40 +1,22 @@
 # fail2ban-audit
 
-`fail2ban-audit` is an offline Python CLI that audits fail2ban jail
-configuration. It highlights open allowlists, dummy ban actions, short bans,
-short find windows, permissive retry counts, DNS lookups, polling backends, and
-invalid values. Version **0.1.0**.
+`fail2ban-audit` is an offline Python CLI that audits fail2ban jail configuration. It checks allowlists, ban actions, ban timings, retry counts, DNS lookups, and dump output. Version **0.2.0**.
 
-It reads local files only. It never restarts fail2ban, edits firewall rules, or
-contacts the network.
+It reads local files only. It never edits configuration, runs external tools, or contacts the network.
 
-## Input format
+## What it checks
 
-The parser accepts INI-style fail2ban files with `[section]` headers and
-`key = value` settings. Full-line comments start with `#` or `;`. Section
-names and keys are lowercased. When a key appears more than once in the same
-section, the last value wins. Malformed lines are counted.
+- Parses fail2ban INI jail configuration and `fail2ban-client -d` list dumps (auto-detected).
+- Detects open `ignoreip` allowlists, dummy ban actions, short ban/find times, permissive retry counts, DNS lookups, polling backends, and invalid values.
+- **medium** – `jail_disabled` (explicit `enabled = false`) and `allports_ban` (ban action contains `allports`).
+- **low** – `permanent_ban` (`bantime = -1`) and `ignoreself_disabled` (`ignoreself = false`).
+- Jail settings inherit from DEFAULT; `[INCLUDES]`/`[DEFAULT]` are not reported as jails.
 
-Values in a jail come from that jail, or from `[DEFAULT]` when the jail does
-not set the key. Sections named `DEFAULT`, `INIT`, and `INCLUDEDIR` are not
-treated as jails.
+Malformed or unreadable records are counted and reported, not raised as errors.
 
-## Checks
+## Input formats
 
-- **high – `open_allowlist`:** effective `ignoreip` contains `0.0.0.0/0`,
-  `::/0`, `*`, or `all`.
-- **high – `ban_action_disabled`:** effective `banaction` or `action` contains
-  `dummy`.
-- **medium – `short_bantime`:** effective `bantime` is 0 or below 600 seconds.
-- **medium – `short_findtime`:** effective `findtime` is below 60 seconds.
-- **medium – `high_maxretry`:** effective `maxretry` is above 5.
-- **medium – `dns_lookup_enabled`:** effective `usedns` is `yes`.
-- **low – `polling_backend`:** effective `backend` is `polling`.
-- **low – `invalid_value`:** `bantime` or `findtime` is not a valid duration,
-  or `maxretry` is not an integer of at least 1.
-
-Durations accept seconds, `s`, `m`, `h`, `d`, and `w` suffixes. A negative
-bantime is treated as permanent and is not flagged.
+INI files and `fail2ban-client -d` output (`--input-format {auto,ini,client-dump}`). In dump mode, `['set', '<jail>', 'add', key, value...]` lines become settings and `['start', '<jail>']` or `['restart', '<jail>']` marks a jail enabled; other lines are counted as malformed.
 
 ## Install
 
@@ -53,31 +35,52 @@ python -m pip install -e ".[dev]"
 ## Usage
 
 ```bash
-fail2ban-audit jail.local
-fail2ban-audit jail.local --json
-fail2ban-audit jail.local --min-severity high
-fail2ban-audit jail.local --fail-on-findings
+fail2ban-audit /etc/fail2ban/jail.local /etc/fail2ban/jail.d/*.local
+fail2ban-client -d > f2b-dump.txt && fail2ban-audit f2b-dump.txt
+fail2ban-audit jail.local --min-severity medium --format sarif
+fail2ban-audit jail.local --write-baseline f2b-baseline.json
 python -m fail2ban_audit jail.local
 ```
 
-Options:
+### Common CI gate options
 
 | Option | Meaning |
 | --- | --- |
-| `--json` | Print a machine-readable JSON report |
-| `--min-severity {low,medium,high}` | Only report findings at or above this severity (default: `low`) |
-| `--fail-on-findings` | Exit with status 1 when at least one finding is reported |
-| `--version` | Print the version |
+| `--format {text,json,sarif}` | Output format (default: `text`). `--json` is kept as an alias for `--format json`. |
+| `--min-severity {low,medium,high}` | Only report findings at or above this severity (default: `low`). |
+| `--fail-on {any,high,medium,low}` | Exit with status 1 when a remaining finding meets the threshold (`--fail-on-findings` is an alias for `--fail-on any`). |
+| `--ignore RULE[,RULE]` | Drop findings whose rule matches the comma-separated names or glob patterns. |
+| `--baseline FILE` | Hide findings whose fingerprint exists in a baseline JSON file. |
+| `--write-baseline FILE` | Write the current finding fingerprints to FILE and exit 0. |
+| `--version` | Print the version. |
 
-Exit codes: `0` for a completed scan, `1` when `--fail-on-findings` is set and
-findings remain, `2` when no input file could be read. Unreadable files produce
-warnings on stderr and entries in `errors`.
+Exit codes: `0` for a completed scan with no failing condition, `1` when a `--fail-on` condition is met by findings that remain after ignore, baseline, and severity filtering, and `2` when no input file could be read or the baseline file is invalid. Unreadable files produce warnings on stderr and entries in `errors`. `--write-baseline` always exits `0` after a successful scan.
+
+Baseline entries store a truncated SHA-256 fingerprint of each finding, computed from stable fields only (rule, message, source, and similar values) and ignoring volatile fields such as line numbers, counts, examples, and timestamps. To refresh an accepted-risk baseline:
+
+```bash
+fail2ban-audit jail.local --write-baseline baseline.json
+fail2ban-audit jail.local --baseline baseline.json --fail-on any --format sarif > report.sarif
+```
 
 ### Real output example
 
-Input `jail.local` had two jails. `[sshd]` allowed `0.0.0.0/0`, used
-`bantime = 60`, and enabled `usedns`. `[web]` used `banaction = dummy` and
-`maxretry = 10`.
+Input `jail.local`:
+
+```text
+[DEFAULT]
+banaction = iptables-multiport
+bantime = 1h
+[sshd]
+enabled = true
+banaction = iptables-allports
+findtime = 10m
+maxretry = 3
+ignoreself = false
+[web]
+enabled = false
+bantime = -1
+```
 
 Command:
 
@@ -85,52 +88,32 @@ Command:
 fail2ban-audit jail.local
 ```
 
-Real output:
+Output:
 
 ```text
-Scanned 1 file(s): 2 jail(s), 11 setting(s), 0 malformed line(s).
-Findings (5):
-  [HIGH] ban_action_disabled (1): ban action is dummy or contains dummy examples=line 15: [web] banaction = dummy
-  [HIGH] open_allowlist (1): ignoreip allows every address examples=line 9: [sshd] ignoreip = 127.0.0.1/8 0.0.0.0/0
-  [MEDIUM] dns_lookup_enabled (1): usedns is enabled examples=line 11: [sshd] usedns = yes
-  [MEDIUM] high_maxretry (1): maxretry is above 5 examples=line 16: [web] maxretry = 10
-  [MEDIUM] short_bantime (1): bantime is below 600 seconds examples=line 10: [sshd] bantime = 60
+Scanned 1 file(s): 2 jail(s), 9 setting(s), 0 malformed line(s).
+Findings (4):
+  [MEDIUM] allports_ban (1): ban action blocks all ports instead of the service port examples=line 6: [sshd] banaction = iptables-allports
+  [MEDIUM] jail_disabled (1): jail is explicitly disabled examples=line 11: [web] enabled = false
+  [LOW] ignoreself_disabled (1): ignoreself is disabled, so the host can ban itself examples=line 9: [sshd] ignoreself = false
+  [LOW] permanent_ban (1): bantime is -1, so bans never expire examples=line 12: [web] bantime = -1
 ```
-
-With `--json`, the report contains `summary`, `findings`, and `errors`. Each
-finding has `rule`, `severity`, `count`, `examples`, and `message`.
 
 ## Tests and CI
 
 ```bash
-ruff check .
 ruff format --check .
+ruff check .
 mypy src
-pytest --cov=fail2ban_audit --cov-branch --cov-fail-under=85
+pytest -q --cov=fail2ban_audit --cov-branch --cov-fail-under=90
+python -m build
 ```
 
-These checks run on Python 3.10, 3.11, and 3.12. A `v*` tag runs the release
-workflow, checks the tag against `pyproject.toml`, builds the wheel and source
-distribution, and uploads both to a GitHub release.
+The GitHub Actions workflow runs the same checks on Python 3.10, 3.11, and 3.12 and enforces 90% branch coverage. Tests cover parsers, analyzers, CLI behavior, gate and baseline logic, corrupt input, and seeded fuzz cases.
 
 ## Honest limits
 
-- The parser is not a full fail2ban configurator. It does not follow
-  `[INCLUDEDIR]` or `include` paths, read files from `jail.d/`, or evaluate
-  `%(...)s` interpolation.
-- `[DEFAULT]` inheritance is supported, but defaults built into fail2ban (for
-  example a missing `bantime`) are not evaluated. A setting must appear in the
-  jail or in `[DEFAULT]` to be checked.
-- Enforcement is not checked. A jail can look hardened here and still be
-  disabled, lack a filter, or point to a missing log path. `enabled` is not
-  used to suppress or change checks.
-- Only full-line `#` and `;` comments are removed. An inline comment after a
-  value stays in the value and may cause a parse warning or a wrong result.
-- Action and firewall semantics are not analyzed. The dummy check is a text
-  match on `banaction` and `action`.
-- Only the checked keys are inspected. `logpath`, `filter`, `port`, `protocol`,
-  and custom actions are ignored.
-- Duration units are fixed to seconds, minutes, hours, days, and weeks. Month
-  and year units are reported as invalid even if another fail2ban version
-  accepts them.
-- There is no log analysis, baseline, allowlist, or diff mode.
+- Parses configuration text, not filter regexes or action scripts; ban effectiveness is not simulated.
+- fail2ban-client dump parsing expects Python list literals as emitted by `fail2ban-client -d`; log output or interactive output is not accepted.
+- Missing `enabled` keys are treated as enabled (fail2ban default) and are not flagged.
+- Detection is heuristic and meant to speed up human review; it is not a compliance certification or a replacement for reading the configuration.

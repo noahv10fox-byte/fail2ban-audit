@@ -97,6 +97,28 @@ def analyze(settings: list[Setting], min_severity: str = "low") -> dict[str, Any
         if setting is not None and setting.value.lower() == "polling":
             hit("polling_backend", jail, setting)
 
+        setting = effective(jail, "enabled")
+        if setting is not None and setting.value.strip().lower() in {"false", "no", "0", "off"}:
+            hit("jail_disabled", jail, setting)
+
+        ban_text = " ".join(
+            item.value.lower()
+            for item in (effective(jail, "banaction"), effective(jail, "action"))
+            if item is not None
+        )
+        if "allports" in ban_text:
+            allports_setting = effective(jail, "banaction") or effective(jail, "action")
+            if allports_setting is not None:
+                hit("allports_ban", jail, allports_setting)
+
+        setting = effective(jail, "bantime")
+        if setting is not None and parse_duration(setting.value) == -1:
+            hit("permanent_ban", jail, setting)
+
+        setting = effective(jail, "ignoreself")
+        if setting is not None and setting.value.strip().lower() in {"false", "no", "0", "off"}:
+            hit("ignoreself_disabled", jail, setting)
+
     meta = {
         "open_allowlist": ("high", "ignoreip allows every address"),
         "ban_action_disabled": ("high", "ban action is dummy or contains dummy"),
@@ -106,6 +128,10 @@ def analyze(settings: list[Setting], min_severity: str = "low") -> dict[str, Any
         "dns_lookup_enabled": ("medium", "usedns is enabled"),
         "polling_backend": ("low", "backend is set to polling"),
         "invalid_value": ("low", "value cannot be parsed as a number or duration"),
+        "jail_disabled": ("medium", "jail is explicitly disabled"),
+        "allports_ban": ("medium", "ban action blocks all ports instead of the service port"),
+        "permanent_ban": ("low", "bantime is -1, so bans never expire"),
+        "ignoreself_disabled": ("low", "ignoreself is disabled, so the host can ban itself"),
     }
     threshold = SEVERITY_RANK.get(min_severity, 2)
     findings: list[dict[str, Any]] = []

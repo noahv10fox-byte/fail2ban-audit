@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,28 +10,31 @@ from typing import Any
 
 from fail2ban_audit import __version__
 from fail2ban_audit.analyzer import analyze
-from fail2ban_audit.parser import ParsedFail2ban, merge, parse_text
+from fail2ban_audit.gate import add_common_arguments, finish_output
+from fail2ban_audit.parser import (
+    ParsedFail2ban,
+    looks_like_client_dump,
+    merge,
+    parse_client_dump,
+    parse_text,
+)
+
+PROG = "fail2ban-audit"
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="fail2ban-audit",
+        prog=PROG,
         description="Audit fail2ban jail configuration for weak ban and allowlist settings.",
     )
-    parser.add_argument("files", nargs="+", help="fail2ban config files to audit.")
-    parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    parser.add_argument("files", nargs="+", help="fail2ban INI files or fail2ban-client -d output.")
     parser.add_argument(
-        "--min-severity",
-        choices=("low", "medium", "high"),
-        default="low",
-        help="Only report findings at or above this severity (default: low).",
+        "--input-format",
+        choices=("auto", "ini", "client-dump"),
+        default="auto",
+        help="Input format: INI files or fail2ban-client -d list dump (default: auto).",
     )
-    parser.add_argument(
-        "--fail-on-findings",
-        action="store_true",
-        help="Exit with status 1 when at least one finding is reported.",
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    add_common_arguments(parser, __version__, PROG)
     return parser
 
 
@@ -71,17 +73,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"warning: {raw_path}: {exc}", file=sys.stderr)
             continue
         scanned += 1
-        merge(parsed, parse_text(text, source=raw_path))
+        use_dump = args.input_format == "client-dump" or (
+            args.input_format == "auto" and looks_like_client_dump(text)
+        )
+        if use_dump:
+            merge(parsed, parse_client_dump(text, source=raw_path))
+        else:
+            merge(parsed, parse_text(text, source=raw_path))
     result = analyze(parsed.settings, min_severity=args.min_severity)
-    result["summary"]["files_scanned"] = scanned
     result["summary"]["malformed_lines"] = len(parsed.malformed_lines)
-    result["errors"] = errors
-    if args.json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-    else:
-        print(render_text(result))
-    if scanned == 0 and errors:
-        return 2
-    if args.fail_on_findings and result["findings"]:
-        return 1
-    return 0
+    return finish_output(
+        result,
+        args,
+        PROG,
+        __version__,
+        render_text,
+        scanned=scanned,
+        errors=errors,
+    )

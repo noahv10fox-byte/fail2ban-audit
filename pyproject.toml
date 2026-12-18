@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fail2ban-audit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Offline audit of fail2ban jail configuration for open allowlists, disabled bans, short bans, permissive retries and DNS lookups."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -46,7 +46,7 @@ fail2ban_audit = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=fail2ban_audit --cov-branch --cov-report=term-missing --cov-fail-under=85"
+addopts = "--cov=fail2ban_audit --cov-branch --cov-report=term-missing --cov-fail-under=90"
 pythonpath = ["src"]
 
 [tool.coverage.run]
